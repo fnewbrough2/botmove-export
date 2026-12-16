@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "botmove.inventory/1",
+  "title": "Botmove inventory",
+  "type": "object",
+  "required": ["schema", "sources"],
+  "properties": {
+    "schema": {"const": "botmove.inventory/1"},
+    "generated": {"type": "string"},
+    "exports_name": {"type": "string"},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slug", "kind", "name", "counts"],
+        "properties": {
+          "slug": {"type": "string"},
+          "kind": {"enum": ["bot", "shared_memory"]},
+          "name": {"type": "string"},
+          "title": {"type": "string"},
+          "last_backup_date": {"type": ["string", "null"]},
+          "counts": {"type": "object"},
+          "denied_files": {"type": "integer"},
+          "file_roots": {"type": "array", "items": {"type": "string"}},
+          "destinations": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

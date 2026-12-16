@@ -1,0 +1,22 @@
+[
+  {
+    "id": "r-morning",
+    "name": "Morning note",
+    "prompt": "Write a short sample morning note. Do not include credentials.",
+    "schedule": "0 8 * * 1",
+    "timezone": "UTC",
+    "trigger": "schedule",
+    "active": true,
+    "tied_to_inbox": false
+  },
+  {
+    "id": "r-old-inbox",
+    "name": "Old inbox watch",
+    "prompt": "This routine watched the previous inbox and must not be copied.",
+    "schedule": "0 9 * * *",
+    "timezone": "UTC",
+    "trigger": "schedule",
+    "active": false,
+    "tied_to_inbox": true
+  }
+]

@@ -1,0 +1,34 @@
+# Copy to config/export.toml (git-ignored) and fill in your own names. No secrets belong here.
+# Names are literal and case-insensitive (owner first_names are also matched case-sensitively at the start of a
+# fact for the "owner is the subject" rule). [privacy] entries are Python regular-expression fragments.
+
+[owner]                       # the person who owns the bots being exported
+first_names = ["Jane"]        # include nicknames, e.g. ["Jane", "Janet"]
+last_names = ["Doe"]
+
+[team]
+# First names of the owner's bots, used as relationship cues by the privacy classifier. The other-bot rule
+# (single-bot exports) reads the full roster from the bot list on the box, not from here.
+first_names = ["rowan", "mira"]
+persona_exempt_full_names = []   # bot personas written with a title, e.g. ["Mira Stone"] for "Dr. Mira Stone"
+standalone_names = []            # names a rewrite may add when making a cut fact stand alone (e.g. the bot's name)
+
+[org]
+# Company and product names whose social pages are organisation accounts, not private individuals.
+names = ["examplecorp"]
+
+[privacy]
+extra_work_patterns = ["examplecorp", "acme\\w*"]      # client, product and company names that mark a fact as work
+extra_health_patterns = []                             # extra medication or condition names
+extra_personal_patterns = []                           # extra personal-life words
+extra_relationship_patterns = []                       # extra words for the owner's bots or companions
+
+[email]
+bot_domains = ["agentmail.to", "mail.grokbot.com"]     # addresses here are bot inboxes, not personal email
+
+[export]
+designated_bot = "guide"      # slug of the bot that loads the shared-owner pack
+recovery_sources = []        # folders searched for the full text of cut facts, e.g. ["/path/to/memory-backups"]
+voice_map = ""                # optional path to a voice map (defaults to $BMX_WORKSPACE/voices/voice-map.md)
+voices_dir = ""               # optional speech setup folder (voice-map.md, speak.sh, <slug>-intro.mp3); voice_map defaults to <voices_dir>/voice-map.md
+held_cut_default = "not known: check this bot's handover pack or your own backups"

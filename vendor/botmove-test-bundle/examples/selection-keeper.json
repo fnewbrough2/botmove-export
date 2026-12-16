@@ -1,0 +1,25 @@
+{
+  "schema": "botmove.selection/1",
+  "selection_id": "sel-2026-12-13-keeper-01",
+  "source_kind": "bot",
+  "bot": "keeper",
+  "owner_pool": {"mode": "shared_once", "drop_bot_copies": true},
+  "memory": {
+    "user_profile": {"mode": "keep", "exclude_ids": [], "exclude_tags": [], "date_from": null, "date_to": null},
+    "behavior": {"mode": "keep", "exclude_ids": [], "exclude_tags": [], "date_from": null, "date_to": null},
+    "workstream": {"mode": "keep", "exclude_ids": [], "exclude_tags": [], "date_from": null, "date_to": null},
+    "world": {"mode": "keep", "exclude_ids": [], "exclude_tags": [], "date_from": null, "date_to": null}
+  },
+  "profile": "skip",
+  "persona": "skip",
+  "skills": {"mode": "skip"},
+  "routines": {"mode": "skip", "skip_tied_to_old_inbox": true},
+  "avatar": "skip",
+  "voice": "skip",
+  "files": {"mode": "skip", "roots": []},
+  "shared_memory": {"dedupe_against": "shared_pack"},
+  "destinations": ["./archive"],
+  "release_ids": [],
+  "decided_by": "owner",
+  "decided_at": "2026-12-13T00:00:00Z"
+}

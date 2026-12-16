@@ -1,0 +1,33 @@
+# Copy this file to botmove.toml and edit the paths.
+# botmove.toml is git-ignored. Do not put credentials in it.
+# Cloud logins stay in rclone's own config. An age identity stays in its own file.
+
+[paths]
+exports = "./exports"
+scratch = "./scratch"
+
+[owner]
+label = "owner"
+
+[load]
+# Slug of the bot on the target account that loads the shared pack once.
+designated_bot = "guide"
+
+[batch]
+# How many sources to pack before this command stops. 1 is the default. Maximum 3.
+size = 1
+
+[archive]
+# A local folder (a disk, an external drive, or a mounted network share)
+# or an rclone remote:path. One pack can go to several destinations.
+destinations = ["./archive"]
+
+# off (default), age, or rclone-crypt.
+encrypt = "off"
+
+# Public age recipient only (age1...). Never paste an identity or a private key.
+age_recipient = ""
+
+# Path to your age identity file, used only to decrypt during read-back.
+# Leave this empty when encrypt is off.
+age_identity = ""

@@ -1,0 +1,25 @@
+# Sample config for a hands-on test on this computer.
+# Paths use forward slashes so they are safe in this file. Windows accepts them.
+# Do not put cloud keys, tokens, or passwords in this file.
+
+[paths]
+exports = "examples/synthetic"
+scratch = "scratch"
+
+[owner]
+label = "owner"
+
+[load]
+# Slug of the bot on the target account that loads the shared pack once.
+designated_bot = "guide"
+
+[batch]
+size = 1
+
+[archive]
+# Local folder. Change this if this PC has no D: drive, for example C:/botmove-test.
+destinations = ["D:/botmove-test"]
+
+encrypt = "off"
+age_recipient = ""
+age_identity = ""

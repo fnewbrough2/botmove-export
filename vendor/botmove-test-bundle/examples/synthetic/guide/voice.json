@@ -1,0 +1,7 @@
+{
+  "voice_id": "voice-sample-01",
+  "speed": 1.0,
+  "language": "en",
+  "notes": "Read from the export. Do not guess a voice.",
+  "read_not_guessed": true
+}

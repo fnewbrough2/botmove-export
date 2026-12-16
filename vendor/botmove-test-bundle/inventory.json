@@ -1,0 +1,111 @@
+{
+  "schema": "botmove.inventory/1",
+  "generated": "2026-12-13T00:00:00Z",
+  "exports_name": "hands-on",
+  "sources": [
+    {
+      "slug": "shared",
+      "kind": "shared_memory",
+      "name": "Shared memory",
+      "title": "Account-level facts about the owner",
+      "last_backup_date": "2026-12-01",
+      "counts": {
+        "user_profile": 48,
+        "behavior": 12,
+        "workstream": 3,
+        "world": 9,
+        "profile": 0,
+        "persona": 0,
+        "skills": 0,
+        "routines": 0,
+        "avatar": 0,
+        "voice": 0,
+        "files": 0
+      },
+      "files_bytes": 0,
+      "denied_files": 0,
+      "file_roots": [],
+      "skill_names": [],
+      "routine_ids": [],
+      "tied_to_inbox": 0
+    },
+    {
+      "slug": "guide",
+      "kind": "bot",
+      "name": "Guide",
+      "title": "Sample assistant",
+      "last_backup_date": "2026-11-02",
+      "counts": {
+        "user_profile": 6,
+        "behavior": 14,
+        "workstream": 22,
+        "world": 4,
+        "profile": 1,
+        "persona": 1,
+        "skills": 3,
+        "routines": 4,
+        "avatar": 2,
+        "voice": 1,
+        "files": 18
+      },
+      "files_bytes": 184320,
+      "denied_files": 4,
+      "file_roots": ["files"],
+      "skill_names": ["sample-notes", "meeting-brief", "checklist"],
+      "routine_ids": ["r-morning", "r-weekly", "r-digest", "r-old-inbox"],
+      "tied_to_inbox": 1
+    },
+    {
+      "slug": "archivist",
+      "kind": "bot",
+      "name": "Archivist",
+      "title": "Keeps sample records",
+      "last_backup_date": "2026-10-18",
+      "counts": {
+        "user_profile": 2,
+        "behavior": 3,
+        "workstream": 8,
+        "world": 41,
+        "profile": 1,
+        "persona": 1,
+        "skills": 1,
+        "routines": 1,
+        "avatar": 0,
+        "voice": 0,
+        "files": 36
+      },
+      "files_bytes": 2401152,
+      "denied_files": 2,
+      "file_roots": ["files/notes", "files/scans"],
+      "skill_names": ["record-keeping"],
+      "routine_ids": ["r-monthly"],
+      "tied_to_inbox": 0
+    },
+    {
+      "slug": "scribe",
+      "kind": "bot",
+      "name": "Scribe",
+      "title": "Drafts sample notes",
+      "last_backup_date": "2026-09-14",
+      "counts": {
+        "user_profile": 19,
+        "behavior": 27,
+        "workstream": 5,
+        "world": 1,
+        "profile": 1,
+        "persona": 1,
+        "skills": 2,
+        "routines": 6,
+        "avatar": 1,
+        "voice": 1,
+        "files": 0
+      },
+      "files_bytes": 0,
+      "denied_files": 0,
+      "file_roots": [],
+      "skill_names": ["plain-language", "draft-review"],
+      "routine_ids": ["r-draft", "r-edit", "r-outline", "r-close", "r-inbox-a", "r-inbox-b"],
+      "tied_to_inbox": 2
+    }
+  ]
+}

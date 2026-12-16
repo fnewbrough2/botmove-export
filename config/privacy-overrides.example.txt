@@ -1,0 +1,5 @@
+# Privacy class overrides by Botmove fact id (f- + 12 hex). One per line: <fact_id> <class>
+# Classes: work | personal | health | family | personal-account | owner-marked
+# Matched against the whole fact's id and each split part's id. Ids only, never fact text.
+# Copy to config/privacy-overrides.txt.
+# f-000000000000 work   # example

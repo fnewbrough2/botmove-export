@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "botmove.manifest/1",
+  "title": "Botmove pack manifest",
+  "type": "object",
+  "required": ["schema", "pack_id", "bot", "memory", "shared_memory", "files", "scrub"],
+  "properties": {
+    "schema": {"const": "botmove.manifest/1"},
+    "pack_id": {"type": "string"},
+    "created": {"type": "string"},
+    "tool_version": {"type": "string"},
+    "bot": {
+      "type": "object",
+      "required": ["name", "slug", "kind"],
+      "properties": {
+        "name": {"type": "string"},
+        "slug": {"type": "string"},
+        "kind": {"enum": ["bot", "shared_memory"]},
+        "title": {"type": "string"}
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["by_type", "total_packed", "expected_after_load_delta"]
+    },
+    "shared_memory": {"type": "object"},
+    "sources": {"type": "array"},
+    "files": {"type": "array"},
+    "scrub": {"type": "object"},
+    "archive": {"type": "object"},
+    "owner_gate": {"type": "object"},
+    "load": {"type": "object"}
+  }
+}

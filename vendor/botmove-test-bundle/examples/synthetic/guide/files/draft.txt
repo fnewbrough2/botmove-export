@@ -1,0 +1,3 @@
+A sample draft.
+password=hunter2-example
+The test card 4242424242424242 was typed into a mock form.

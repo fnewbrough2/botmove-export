@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "botmove.selection/1",
+  "title": "Botmove selection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "selection_id", "source_kind", "bot", "owner_pool", "memory", "profile", "persona", "skills", "routines", "avatar", "voice", "files", "decided_by", "decided_at"],
+  "properties": {
+    "schema": {"const": "botmove.selection/1"},
+    "selection_id": {"type": "string"},
+    "source_kind": {"enum": ["bot", "shared_memory"]},
+    "bot": {"type": "string"},
+    "owner_pool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "drop_bot_copies"],
+      "properties": {
+        "mode": {"const": "shared_once"},
+        "drop_bot_copies": {"type": "boolean"}
+      }
+    },
+    "memory": {"type": "object"},
+    "profile": {"enum": ["keep", "skip"]},
+    "persona": {"enum": ["keep", "skip"]},
+    "skills": {"type": "object"},
+    "routines": {"type": "object"},
+    "avatar": {"enum": ["keep", "skip"]},
+    "voice": {"enum": ["keep", "skip"]},
+    "files": {"type": "object"},
+    "shared_memory": {"type": "object"},
+    "destinations": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "release_ids": {"type": "array", "items": {"type": "string"}},
+    "decided_by": {"type": "string"},
+    "decided_at": {"type": "string"}
+  }
+}

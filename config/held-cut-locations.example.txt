@@ -1,0 +1,3 @@
+# Likely off-box location of the full text of cut facts, per pack: slug<TAB>location. Used in HELD-CUT.tsv and SIDE-BY-SIDE.md.
+# Never fetched automatically. Copy to config/held-cut-locations.txt.
+# shared	/path/to/your/backups/shared-memory/

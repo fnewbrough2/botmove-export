@@ -1,0 +1,6 @@
+{
+  "kind": "shared_memory",
+  "name": "Shared memory",
+  "slug": "shared",
+  "title": "Account-level facts about the owner"
+}

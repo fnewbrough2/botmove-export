@@ -1,0 +1,3 @@
+# Group-chat room agent dirs (not bots), one agent id per line. Skipped by --team.
+# Copy to config/rooms.txt and list your own room ids.
+# 00000000-0000-4000-8000-000000000000

@@ -1,0 +1,40 @@
+# Your own configuration (never commit)
+config/export.toml
+config/rooms.txt
+config/privacy-overrides.txt
+config/held-cut-locations.txt
+config/recovery-sources.txt
+
+# Export runs and real data
+runs/
+test-out/
+out/
+exports/
+work/
+scratch-*/
+*.zip
+!vendor/botmove-test-bundle.zip
+*.tar
+*.tar.zst
+*.tar.gz
+memory-raw.jsonl
+REWRITES.jsonl
+SIDE-BY-SIDE.md
+
+# Python and test artefacts
+test-tmp/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+*-venv/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.log

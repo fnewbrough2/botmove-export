@@ -1,0 +1,92 @@
+{
+  "exports_name": "synthetic",
+  "generated": "2026-12-13T01:49:41Z",
+  "schema": "botmove.inventory/1",
+  "sources": [
+    {
+      "counts": {
+        "avatar": 0,
+        "behavior": 1,
+        "files": 0,
+        "persona": 0,
+        "profile": 0,
+        "routines": 0,
+        "skills": 0,
+        "user_profile": 7,
+        "voice": 0,
+        "workstream": 0,
+        "world": 2
+      },
+      "denied_files": 0,
+      "file_roots": [],
+      "files_bytes": 0,
+      "kind": "shared_memory",
+      "last_backup_date": "2026-07-07",
+      "name": "Shared memory",
+      "routine_ids": [],
+      "skill_names": [],
+      "slug": "shared",
+      "tied_to_inbox": 0,
+      "title": "Account-level facts about the owner"
+    },
+    {
+      "counts": {
+        "avatar": 1,
+        "behavior": 3,
+        "files": 2,
+        "persona": 1,
+        "profile": 1,
+        "routines": 2,
+        "skills": 1,
+        "user_profile": 7,
+        "voice": 1,
+        "workstream": 1,
+        "world": 1
+      },
+      "denied_files": 13,
+      "file_roots": [
+        "files"
+      ],
+      "files_bytes": 134,
+      "kind": "bot",
+      "last_backup_date": "2026-08-06",
+      "name": "Guide",
+      "routine_ids": [
+        "r-morning",
+        "r-old-inbox"
+      ],
+      "skill_names": [
+        "sample-notes"
+      ],
+      "slug": "guide",
+      "tied_to_inbox": 1,
+      "title": "Sample assistant"
+    },
+    {
+      "counts": {
+        "avatar": 0,
+        "behavior": 0,
+        "files": 0,
+        "persona": 0,
+        "profile": 0,
+        "routines": 0,
+        "skills": 0,
+        "user_profile": 1,
+        "voice": 0,
+        "workstream": 0,
+        "world": 1
+      },
+      "denied_files": 0,
+      "file_roots": [],
+      "files_bytes": 0,
+      "kind": "bot",
+      "last_backup_date": "2026-09-01",
+      "name": "Keeper",
+      "routine_ids": [],
+      "skill_names": [],
+      "slug": "keeper",
+      "tied_to_inbox": 0,
+      "title": "Sample checklist assistant"
+    }
+  ]
+}

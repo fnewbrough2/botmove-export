@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botmove selection</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3efe6;
+    --card: #fffdf8;
+    --ink: #1e1a16;
+    --muted: #5e564c;
+    --line: #e4d9c8;
+    --keep: #0e6b4f;
+    --keep-soft: #e5f4ee;
+    --skip: #6f675e;
+    --warn: #8a4b12;
+    --warn-soft: #f8efe4;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.45 "Segoe UI", system-ui, sans-serif;
+  }
+  header, main, footer { width: min(760px, calc(100% - 32px)); margin: 0 auto; }
+  header { padding: 32px 0 8px; }
+  .eyebrow { margin: 0; letter-spacing: 0.08em; text-transform: uppercase; font-size: 12px; color: var(--muted); }
+  h1 { margin: 6px 0 8px; font: 40px/1.1 "Iowan Old Style", Palatino, Georgia, serif; font-weight: 600; }
+  .lede { margin: 0; color: var(--muted); max-width: 58ch; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin: 16px 0; }
+  h2 { margin: 0 0 10px; font-size: 15px; }
+  label, .hint { color: var(--muted); font-size: 14px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  input[type="file"] { max-width: 100%; }
+  button, select, input[type="text"], input[type="date"], textarea {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    background: var(--ink);
+    color: var(--paper);
+    border: 0;
+    border-radius: 999px;
+    padding: 8px 14px;
+    cursor: pointer;
+  }
+  button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  select, input[type="text"], input[type="date"], textarea {
+    width: 100%;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  textarea { min-height: 76px; resize: vertical; }
+  .banner { background: var(--warn-soft); color: var(--warn); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  .group { margin: 14px 0 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .switch-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .switch-row strong { font-weight: 600; }
+  .count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
+  .switch {
+    width: 44px;
+    height: 26px;
+    border-radius: 999px;
+    border: 0;
+    padding: 0;
+    background: #d9d0c3;
+    position: relative;
+  }
+  .switch[aria-checked="true"] { background: var(--keep); }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: white;
+  }
+  .switch[aria-checked="true"]::after { left: 21px; }
+  .rules { display: grid; gap: 10px; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); }
+  .note { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+  .warn { color: var(--warn); }
+  #preview { min-height: 180px; font-family: ui-monospace, "Cascadia Code", monospace; font-size: 12.5px; line-height: 1.4; }
+  footer {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 0 40px;
+    position: sticky;
+    bottom: 0;
+  }
+  @media (max-width: 640px) {
+    h1 { font-size: 32px; }
+    .split { grid-template-columns: 1fr; }
+    .switch-row { grid-template-columns: 1fr auto; }
+    .count { grid-column: 1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <p class="eyebrow">Botmove</p>
+  <h1>Choose what to take</h1>
+  <p class="lede">Load the inventory from the command line, pick a bot or the shared memory, and export a selection file. This page stays on your computer. It does not use a server or the network.</p>
+</header>
+<main>
+  <section>
+    <h2>1. Inventory</h2>
+    <div class="row">
+      <input id="file" type="file" accept="application/json,.json">
+      <button id="load-sample" class="secondary" type="button">Load sample</button>
+    </div>
+    <p class="hint">The file is the JSON from <code>botmove inventory</code>.</p>
+    <p id="file-error" class="note warn" hidden></p>
+  </section>
+  <section id="picker" hidden>
+    <h2>2. Source</h2>
+    <label for="source">Bot or shared memory</label>
+    <select id="source"></select>
+    <p id="shared-banner" class="banner" hidden>Shared memory is the account-level pool. It is packed once and loaded once, by one designated bot, before any per-bot pack.</p>
+    <div id="switches"></div>
+    <p id="denied" class="note" hidden></p>
+    <h2 style="margin-top:18px">3. Rules</h2>
+    <div class="rules">
+      <label class="check" id="drop-wrap"><input id="drop-shared" type="checkbox" checked> Drop facts that are already in the shared pack</label>
+      <label id="designated-wrap" hidden>Designated bot (loads the shared pack once)
+        <input id="designated" type="text" placeholder="guide" autocomplete="off">
+      </label>
+      <div class="split">
+        <label>From date <input id="date-from" type="date"></label>
+        <label>To date <input id="date-to" type="date"></label>
+      </div>
+      <label>Exclude tags
+        <input id="tags" type="text" placeholder="private" autocomplete="off">
+      </label>
+      <label class="check"><input id="skip-inbox" type="checkbox" checked> Skip routines tied to the old inbox</label>
+      <label>Decided by
+        <input id="decided-by" type="text" value="owner" autocomplete="name">
+      </label>
+    </div>
+    <h2 style="margin-top:18px">4. Destinations</h2>
+    <label for="destinations">One per line. A local folder, or an rclone remote:path. Leave blank to use botmove.toml.</label>
+    <textarea id="destinations" placeholder="./archive&#10;s3:my-bucket/botmove"></textarea>
+    <p class="hint">Credentials stay in rclone, not in this file.</p>
+    <h2 style="margin-top:18px">Selection</h2>
+    <textarea id="preview" readonly></textarea>
+    <p id="warning" class="note warn" hidden></p>
+  </section>
+</main>
+<footer>
+  <button id="download" type="button" disabled>Download selection.json</button>
+  <button id="copy" class="secondary" type="button" disabled>Copy</button>
+  <p id="copy-note" class="note" hidden></p>
+</footer>
+<script id="selection-model">
+/*
+ * Portable selection model.
+ * A hosted card should call BotmoveSelection.build and BotmoveSelection.validate.
+ * Do not duplicate these rules in the card.
+ */
+const BotmoveSelection = (function () {
+  const MEMORY_TYPES = ["user_profile", "behavior", "workstream", "world"];
+  const SWITCHES = [
+    { id: "profile", label: "Profile", group: "Identity" },
+    { id: "persona", label: "Persona", group: "Identity" },
+    { id: "user_profile", label: "User profile", group: "Memories" },
+    { id: "behavior", label: "Behavior", group: "Memories" },
+    { id: "workstream", label: "Workstream", group: "Memories" },
+    { id: "world", label: "World", group: "Memories" },
+    { id: "skills", label: "Skills", group: "Carry across" },
+    { id: "routines", label: "Routines", group: "Carry across" },
+    { id: "avatar", label: "Avatar", group: "Carry across" },
+    { id: "voice", label: "Voice", group: "Carry across" },
+    { id: "files", label: "Files", group: "Carry across" }
+  ];
+
+  function tags(value) {
+    return String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
+  }
+
+  function destinations(value) {
+    return String(value || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  }
+
+  function build(source, state) {
+    const modes = state.modes || {};
+    const rules = state.rules || {};
+    const memory = {};
+    MEMORY_TYPES.forEach((type) => {
+      memory[type] = {
+        mode: modes[type] === "skip" ? "skip" : "keep",
+        exclude_ids: [],
+        exclude_tags: tags(rules.excludeTags),
+        date_from: rules.dateFrom || null,
+        date_to: rules.dateTo || null
+      };
+    });
+    const now = state.now ? new Date(state.now) : new Date();
+    const day = now.toISOString().slice(0, 10);
+    const kind = source.kind === "shared_memory" ? "shared_memory" : "bot";
+    const slug = source.slug;
+    return {
+      schema: "botmove.selection/1",
+      selection_id: "sel-" + day + "-" + slug + "-01",
+      source_kind: kind,
+      bot: slug,
+      owner_pool: {
+        mode: "shared_once",
+        drop_bot_copies: kind === "bot" ? Boolean(rules.dropSharedCopies) : false
+      },
+      memory: memory,
+      profile: modes.profile === "keep" ? "keep" : "skip",
+      persona: modes.persona === "keep" ? "keep" : "skip",
+      skills: { mode: modes.skills === "keep" ? "keep" : "skip" },
+      routines: {
+        mode: modes.routines === "keep" ? "keep" : "skip",
+        skip_tied_to_old_inbox: rules.skipTiedToOldInbox !== false
+      },
+      avatar: modes.avatar === "keep" ? "keep" : "skip",
+      voice: modes.voice === "keep" ? "keep" : "skip",
+      files: {
+        mode: modes.files === "keep" ? "keep" : "skip",
+        roots: modes.files === "keep" ? (source.file_roots || []) : []
+      },
+      shared_memory: kind === "shared_memory"
+        ? {
+            load_once: true,
+            designated_bot: String(rules.designatedBot || "").trim(),
+            load_before_bot_packs: true
+          }
+        : { dedupe_against: "shared_pack" },
+      destinations: Array.isArray(state.destinations) ? state.destinations.map((item) => String(item).trim()).filter(Boolean) : destinations(state.destinations),
+      release_ids: [],
+      decided_by: String(state.decidedBy || "owner").trim() || "owner",
+      decided_at: now.toISOString()
+    };
+  }
+
+  function validate(selection) {
+    const errors = [];
+    if (!selection || selection.schema !== "botmove.selection/1") errors.push("schema");
+    if (selection && selection.source_kind === "shared_memory") {
+      const bot = selection.shared_memory && selection.shared_memory.designated_bot;
+      if (bot && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(bot)) errors.push("designated bot slug");
+    }
+    if (selection && selection.destinations && selection.destinations.some((item) => !String(item).trim())) {
+      errors.push("destination");
+    }
+    return errors;
+  }
+
+  return { MEMORY_TYPES, SWITCHES, tags, destinations, build, validate };
+})();
+globalThis.BotmoveSelection = BotmoveSelection;
+</script>
+<script>
+(function () {
+  const SAMPLE = {
+  "exports_name": "synthetic",
+  "generated": "2026-12-13T01:49:41Z",
+  "schema": "botmove.inventory/1",
+  "sources": [
+    {
+      "counts": {
+        "avatar": 0,
+        "behavior": 1,
+        "files": 0,
+        "persona": 0,
+        "profile": 0,
+        "routines": 0,
+        "skills": 0,
+        "user_profile": 7,
+        "voice": 0,
+        "workstream": 0,
+        "world": 2
+      },
+      "denied_files": 0,
+      "file_roots": [],
+      "files_bytes": 0,
+      "kind": "shared_memory",
+      "last_backup_date": "2026-07-07",
+      "name": "Shared memory",
+      "routine_ids": [],
+      "skill_names": [],
+      "slug": "shared",
+      "tied_to_inbox": 0,
+      "title": "Account-level facts about the owner"
+    },
+    {
+      "counts": {
+        "avatar": 1,
+        "behavior": 3,
+        "files": 2,
+        "persona": 1,
+        "profile": 1,
+        "routines": 2,
+        "skills": 1,
+        "user_profile": 7,
+        "voice": 1,
+        "workstream": 1,
+        "world": 1
+      },
+      "denied_files": 13,
+      "file_roots": [
+        "files"
+      ],
+      "files_bytes": 134,
+      "kind": "bot",
+      "last_backup_date": "2026-08-06",
+      "name": "Guide",
+      "routine_ids": [
+        "r-morning",
+        "r-old-inbox"
+      ],
+      "skill_names": [
+        "sample-notes"
+      ],
+      "slug": "guide",
+      "tied_to_inbox": 1,
+      "title": "Sample assistant"
+    },
+    {
+      "counts": {
+        "avatar": 0,
+        "behavior": 0,
+        "files": 0,
+        "persona": 0,
+        "profile": 0,
+        "routines": 0,
+        "skills": 0,
+        "user_profile": 1,
+        "voice": 0,
+        "workstream": 0,
+        "world": 1
+      },
+      "denied_files": 0,
+      "file_roots": [],
+      "files_bytes": 0,
+      "kind": "bot",
+      "last_backup_date": "2026-09-01",
+      "name": "Keeper",
+      "routine_ids": [],
+      "skill_names": [],
+      "slug": "keeper",
+      "tied_to_inbox": 0,
+      "title": "Sample checklist assistant"
+    }
+  ]
+};
+  const fileInput = document.getElementById("file");
+  const picker = document.getElementById("picker");
+  const sourceSelect = document.getElementById("source");
+  const switches = document.getElementById("switches");
+  const preview = document.getElementById("preview");
+  const warning = document.getElementById("warning");
+  let inventory = null;
+  let modes = {};
+
+  function source() {
+    return inventory.sources[Number(sourceSelect.value)];
+  }
+
+  function state() {
+    return {
+      modes: modes,
+      rules: {
+        dropSharedCopies: document.getElementById("drop-shared").checked,
+        excludeTags: document.getElementById("tags").value,
+        dateFrom: document.getElementById("date-from").value,
+        dateTo: document.getElementById("date-to").value,
+        designatedBot: document.getElementById("designated").value,
+        skipTiedToOldInbox: document.getElementById("skip-inbox").checked
+      },
+      destinations: document.getElementById("destinations").value,
+      decidedBy: document.getElementById("decided-by").value
+    };
+  }
+
+  function memoryTotal(item) {
+    return BotmoveSelection.MEMORY_TYPES.reduce((sum, type) => sum + (item.counts[type] || 0), 0);
+  }
+
+  function renderSources() {
+    sourceSelect.innerHTML = "";
+    inventory.sources.forEach((item, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      const kind = item.kind === "shared_memory" ? "account-level" : (item.title || "bot");
+      const when = item.last_backup_date ? " · " + item.last_backup_date : "";
+      option.textContent = item.name + " — " + kind + when + " · " + memoryTotal(item) + " memories";
+      sourceSelect.appendChild(option);
+    });
+  }
+
+  function resetModes() {
+    const item = source();
+    modes = {};
+    BotmoveSelection.SWITCHES.forEach((row) => {
+      modes[row.id] = (item.counts[row.id] || 0) > 0 ? "keep" : "skip";
+    });
+  }
+
+  function renderSwitches() {
+    const item = source();
+    switches.innerHTML = "";
+    let group = "";
+    BotmoveSelection.SWITCHES.forEach((row) => {
+      if (row.group !== group) {
+        group = row.group;
+        const heading = document.createElement("div");
+        heading.className = "group";
+        heading.textContent = group;
+        switches.appendChild(heading);
+      }
+      const line = document.createElement("div");
+      line.className = "switch-row";
+      const name = document.createElement("strong");
+      name.textContent = row.label;
+      const count = document.createElement("span");
+      count.className = "count";
+      const value = item.counts[row.id] || 0;
+      count.textContent = row.id === "files" && item.files_bytes ? value + " · " + item.files_bytes + " B" : String(value);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "switch";
+      button.dataset.id = row.id;
+      button.setAttribute("role", "switch");
+      button.setAttribute("aria-label", row.label);
+      button.setAttribute("aria-checked", modes[row.id] === "keep" ? "true" : "false");
+      button.addEventListener("click", () => {
+        modes[row.id] = modes[row.id] === "keep" ? "skip" : "keep";
+        button.setAttribute("aria-checked", modes[row.id] === "keep" ? "true" : "false");
+        refresh();
+      });
+      line.append(name, count, button);
+      switches.appendChild(line);
+    });
+    const shared = item.kind === "shared_memory";
+    document.getElementById("shared-banner").hidden = !shared;
+    document.getElementById("drop-wrap").hidden = shared;
+    document.getElementById("designated-wrap").hidden = !shared;
+    const denied = document.getElementById("denied");
+    if (item.denied_files) {
+      denied.hidden = false;
+      denied.textContent = item.denied_files + " files match the deny-list and will not be packed.";
+    } else {
+      denied.hidden = true;
+    }
+  }
+
+  function refresh() {
+    const selection = BotmoveSelection.build(source(), state());
+    const errors = BotmoveSelection.validate(selection);
+    preview.value = JSON.stringify(selection, null, 2);
+    const shared = source().kind === "shared_memory";
+    const designated = (selection.shared_memory && selection.shared_memory.designated_bot) || "";
+    const messages = errors.slice();
+    if (shared && !designated) messages.push("Set the designated bot, or set it in botmove.toml before packing.");
+    warning.hidden = messages.length === 0;
+    warning.textContent = messages.join(" ");
+    const blocked = errors.length > 0;
+    document.getElementById("download").disabled = blocked;
+    document.getElementById("copy").disabled = blocked;
+  }
+
+  function show(data) {
+    if (!data || data.schema !== "botmove.inventory/1" || !Array.isArray(data.sources)) {
+      throw new Error("This file is not a botmove inventory.");
+    }
+    inventory = data;
+    picker.hidden = false;
+    renderSources();
+    const sharedIndex = data.sources.findIndex((item) => item.kind === "shared_memory");
+    sourceSelect.value = String(sharedIndex >= 0 ? sharedIndex : 0);
+    resetModes();
+    renderSwitches();
+    refresh();
+  }
+
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files && fileInput.files[0];
+    const error = document.getElementById("file-error");
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        show(JSON.parse(String(reader.result)));
+        error.hidden = true;
+      } catch (err) {
+        error.hidden = false;
+        error.textContent = err.message || "Could not read that file.";
+      }
+    };
+    reader.readAsText(file);
+  });
+
+  document.getElementById("load-sample").addEventListener("click", () => {
+    document.getElementById("file-error").hidden = true;
+    show(SAMPLE);
+  });
+  sourceSelect.addEventListener("change", () => { resetModes(); renderSwitches(); refresh(); });
+  ["drop-shared", "designated", "date-from", "date-to", "tags", "skip-inbox", "decided-by", "destinations"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", refresh);
+    document.getElementById(id).addEventListener("change", refresh);
+  });
+
+  document.getElementById("download").addEventListener("click", () => {
+    const blob = new Blob([preview.value + "\n"], { type: "application/json" });
+    const link = document.createElement("a");
+    const selection = JSON.parse(preview.value);
+    link.href = URL.createObjectURL(blob);
+    link.download = "selection-" + selection.bot + ".json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+
+  document.getElementById("copy").addEventListener("click", async () => {
+    const note = document.getElementById("copy-note");
+    preview.focus();
+    preview.select();
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(preview.value);
+        copied = true;
+      }
+    } catch (err) {
+      copied = false;
+    }
+    if (!copied) copied = document.execCommand("copy");
+    note.hidden = false;
+    note.textContent = copied ? "Copied." : "Select the JSON above and copy it.";
+  });
+})();
+</script>
+</body>
+</html>

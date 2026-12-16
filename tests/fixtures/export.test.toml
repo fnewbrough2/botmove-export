@@ -1,0 +1,23 @@
+# Synthetic settings used only by the test suite (tests/conftest.py points BMX_SETTINGS here).
+[owner]
+first_names = ["Alex", "Alexander"]
+last_names = ["Blackwood"]
+
+[team]
+first_names = ["desmond", "tobias", "rhoda", "marina", "greta", "noel", "dorian", "kiran", "leona", "astrid", "iris",
+               "polly", "mirabel", "ronan", "hugo", "odette", "felix", "victor", "gideon", "lucian", "petra", "ivor",
+               "eva", "wyatt", "barry", "hazel"]
+persona_exempt_full_names = ["Marina Vane"]
+standalone_names = ["Desmond", "Quill"]
+
+[org]
+names = ["contoso", "fabrikam", "xai", "cursor"]
+
+[privacy]
+extra_work_patterns = ["contoso", "globex", "fabrikam\\w*", "query router", "cyberdyne", "initech", "umbrella", "hooli", "vandelay", "cgi"]
+extra_health_patterns = []
+extra_personal_patterns = []
+extra_relationship_patterns = []
+
+[email]
+bot_domains = ["agentmail.to", "mail.grokbot.com"]
