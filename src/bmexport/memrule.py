@@ -1,18 +1,20 @@
-"""Memory-length rule (design decision, 0.4.6): every exported bot carries the under-500-character memory rule as a hard rule.
+"""Memory-length rule (design decision, 0.4.6; hold-by-default, 0.4.8): every exported bot carries the under-500-character memory rule as a hard rule.
 
-TEMPORARY WORKAROUND. Memory facts of 500+ characters have been observed being cut off at 500 in memory exports, so every memory fact must be
-one self-contained fact under 500 characters. The owner: keep this "until this problem is fixed". To retire it once the
+TEMPORARY WORKAROUND. Memory facts of 500 or more characters have been observed being cut off at 500 in memory exports, so every memory fact must be
+one self-contained fact strictly under 500 characters (target 450 or fewer). The owner: keep this "until this problem is fixed". To retire it once the
 platform stores long memories, set ENFORCE_MEMORY_LENGTH_RULE = False below (one place), or per run pass
 --no-memory-length-rule (export-bot.sh pass 1, tools/botmove500.py pack and verify) or set BMX_MEMORY_LENGTH_RULE=off.
 Then delete this module and its hooks (exporter.emit/finalize/render_load_prompt, botmove500 install()).
 
 What it does while on:
   a) every package gets the rule fact (behavior), deduped if one is already there;
-  b) every LOAD-PROMPT gets the hard-rule step right after Step 0;
-  c) every exported fact of MEMORY_FACT_MAX_CHARS or more is split into facts under the limit (sentence groups, never
-     truncated) and logged (exports: EXPORT-MANIFEST.json and .reports/<slug>/LENGTH-SPLITS.tsv; packs: manifest.json
-     "memory_length_rule" and memory/split-map.tsv);
-  d) verify fails a pack with no rule fact, no load step, or any fact of MEMORY_FACT_MAX_CHARS or more.
+  b) every LOAD-PROMPT gets the hard-rule step right after Step 0, including a load-time gate: a fact that is not
+     strictly under 500 characters, or that looks cut, is not saved and is listed under held_length;
+  c) a fact of MEMORY_FACT_MAX_CHARS or more is held (held:split-in-memory-first) so the owner splits it in memory
+     before the next export. Automatic export-time splitting is opt-in only (--split-at-export, for legacy dumps);
+     those parts are tagged unreviewed. split_fact is that opt-in splitter (sentence groups, never truncated);
+  d) verify fails a pack with no rule fact, no load step, any fact of MEMORY_FACT_MAX_CHARS or more, a cut marker,
+     or a mid-word / unpunctuated ending (looks_cut, the same helper the exporter uses).
 """
 from __future__ import annotations
 
@@ -23,16 +25,21 @@ from pathlib import Path
 
 # ---- the one config spot (temporary workaround: remove once long memories are no longer cut) ----------------------
 MEMORY_FACT_MAX_CHARS = 500          # every fact must be strictly UNDER this many characters
+MEMORY_FACT_TARGET_CHARS = 450       # aim for this or fewer; 451-499 is a warning, not a ship block
+MID_WORD_MIN_CHARS = 120             # mid-word / missing-final-punctuation checks apply above this length
 ENFORCE_MEMORY_LENGTH_RULE = True    # default on; False (or --no-memory-length-rule) turns the whole rule off
 RULE_DATE = "2026-12-16"
 OFF_FLAG = "--no-memory-length-rule"
+SPLIT_FLAG = "--split-at-export"     # opt-in: split 500+ facts at export time (legacy dumps); parts are unreviewed
 ENV = "BMX_MEMORY_LENGTH_RULE"       # off/0/false/no turns it off for a run
 SPLIT_TAG = "split:memory-length-rule"
+UNREVIEWED_TAG = "unreviewed"        # export-time split parts (--split-at-export only) are not owner-reviewed
 RULE_TAG = "memory-length-rule"
 STEP_TITLE = "## Step 0b: Hard rule, memory length (do this before step 1)"
 RULE_RX = re.compile(r"HARD RULE\b.{0,80}\bmemory length", re.I | re.S)
 
 _forced_off = False
+_split_at_export = False
 
 
 def _owner() -> str:
@@ -68,14 +75,37 @@ def strip_off_flag(argv: list[str]) -> list[str]:
     return [a for a in argv if a != OFF_FLAG]
 
 
+def set_split_at_export(on: bool) -> None:
+    """Turn export-time splitting on or off for this process. Default is off (split in memory first)."""
+    global _split_at_export
+    _split_at_export = bool(on)
+
+
+def split_at_export() -> bool:
+    """True only when this run opted in (--split-at-export or BMX_SPLIT_AT_EXPORT)."""
+    if _split_at_export:
+        return True
+    return os.environ.get("BMX_SPLIT_AT_EXPORT", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+def strip_split_flag(argv: list[str]) -> list[str]:
+    """Remove --split-at-export from argv (opting in for this run) and return the rest."""
+    if SPLIT_FLAG in argv:
+        set_split_at_export(True)
+    else:
+        set_split_at_export(False)
+    return [a for a in argv if a != SPLIT_FLAG]
+
+
 def rule_text(owner: str | None = None) -> str:
     owner = _owner() if owner is None else owner
     who, until = (f"from {owner} ", owner) if owner else ("", "your owner")
-    n = MEMORY_FACT_MAX_CHARS
+    n, target = MEMORY_FACT_MAX_CHARS, MEMORY_FACT_TARGET_CHARS
     text = (f"HARD RULE {who}(16 Dec 2026), memory length, temporary: every memory fact must be one self-contained "
-            f"fact under {n} characters. Split anything longer into several facts that each make sense alone, or keep "
-            f"it in a file or skill; never let a fact be cut off. It works around long "
-            f"memories having been observed cut off at {n} characters and stays in force until {until} says that issue is fixed.")
+            f"fact strictly under {n} characters (target {target} or fewer). Split anything longer in memory first into "
+            f"several facts that each make sense alone, or keep it in a file or skill; never let a fact be cut off. "
+            f"It works around long memories having been observed cut off at {n} characters and stays in force until "
+            f"{until} says that issue is fixed.")
     assert len(text) < n, "the rule fact itself must be under the limit"
     return text
 
@@ -96,10 +126,15 @@ def load_step(owner: str | None = None) -> str:
         "2. Save this behavior fact now, word for word, before you count anything. It is also in "
         "memory/behavior.jsonl; when the load reaches it, skip it there and list its id under skipped_existing.\n\n"
         f"   \"{rule_text(owner)}\"\n\n"
-        f"3. Keep every future memory under {n} characters. If something is longer, split it into several facts that "
+        f"3. Keep every future memory strictly under {n} characters (target {MEMORY_FACT_TARGET_CHARS} or fewer). "
+        "If something is longer, split it in memory first into several facts that "
         "each make sense alone, or keep it in a file or skill. Never let a fact be cut off.\n"
         f"4. It is a temporary workaround: long memories have been observed cut off at {n} characters. It stays in "
-        f"force until {who} tells you, in their own words, that the issue is fixed. Don't drop it on your own.\n")
+        f"force until {who} tells you, in their own words, that the issue is fixed. Don't drop it on your own.\n"
+        f"5. Before you save each fact from this pack, check it. It must be strictly under {n} characters and not "
+        f"cut: no cut-off or truncated marker, and if it is longer than {MID_WORD_MIN_CHARS} characters it must not "
+        "end mid-word or without final punctuation. If it fails, do not save it. List its id under held_length in "
+        "the load report and tell the owner.\n")
 
 
 # ---- splitting (never truncates) ------------------------------------------------------------------------------------
@@ -137,9 +172,11 @@ def _clauses(sentence: str, limit: int) -> list[str]:
 
 
 def split_fact(text: str, limit: int | None = None) -> list[str]:
-    """[text] when it is under the limit; else facts that are each under the limit, grouped by whole sentences
+    """Opt-in export-time splitter (split-in-memory-first is the default; this runs only for --split-at-export).
+
+    [text] when it is under the limit; else facts that are each under the limit, grouped by whole sentences
     (one long sentence is cut at clause breaks). The parts together hold every word of the original: nothing is
-    dropped, nothing is truncated."""
+    dropped, nothing is truncated. Those parts are unreviewed until the owner checks them."""
     limit = limit or MEMORY_FACT_MAX_CHARS
     if len(text) < limit:
         return [text]
@@ -165,10 +202,28 @@ def over_limit(text: str) -> bool:
     return len(text) >= MEMORY_FACT_MAX_CHARS
 
 
+def looks_cut(text: str) -> list[str]:
+    """Cut signs shared by the exporter (trunc_reasons) and verify (check_pack).
+
+    cut_marker: a trailing cut, truncated or trimmed label (recovery.CUT_LABEL), at any length.
+    no_terminal_punct: longer than 120 characters and the ending is mid-word or has no final punctuation.
+    """
+    from bmexport.recovery import CUT_LABEL
+    t = (text or "").rstrip()
+    if not t:
+        return []
+    reasons: list[str] = []
+    if CUT_LABEL.search(t):
+        reasons.append("cut_marker")
+    if len(t) > MID_WORD_MIN_CHARS and t[-1].isalnum():
+        reasons.append("no_terminal_punct")
+    return reasons
+
+
 # ---- pack check (verify) --------------------------------------------------------------------------------------------
 def check_pack(pack: Path) -> list[str]:
     """Problems that fail verify: the memory-length test fact (canary) shipped (always checked); while the rule is
-    on also no rule fact, no load step after Step 0, a fact too long."""
+    on also no rule fact, no load step after Step 0, a fact too long, a cut marker, or a mid-word / unpunctuated ending."""
     pack = Path(pack)
     errors: list[str] = []
     mem = pack / "memory"
@@ -190,7 +245,14 @@ def check_pack(pack: Path) -> list[str]:
                 continue
             if len(text) >= n:
                 errors.append(f"memory-length rule: {path.name} line {i} ({obj.get('id')}) is {len(text)} characters "
-                              f"(must be under {n})")
+                              f"(must be strictly under {n})")
+            for reason in looks_cut(text):
+                if reason == "cut_marker":
+                    errors.append(f"memory-length rule: {path.name} line {i} ({obj.get('id')}) has a cut marker; "
+                                  "it must not ship")
+                elif reason == "no_terminal_punct":
+                    errors.append(f"memory-length rule: {path.name} line {i} ({obj.get('id')}) looks cut "
+                                  "(mid-word or missing final punctuation)")
             if path.name == "behavior.jsonl" and is_rule(text):
                 has_rule = True
     if not has_rule:

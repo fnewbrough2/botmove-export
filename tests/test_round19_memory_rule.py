@@ -1,6 +1,7 @@
-"""0.4.6: the TEMPORARY under-500-character memory rule (design decision) is baked into every export.
-a) rule fact in every package, deduped; b) hard-rule load step right after Step 0; c) facts of 500+ are split, never
-truncated, and logged; d) verify fails a pack missing the fact or the step, or with a fact of 500+. Synthetic only."""
+"""0.4.6 / 0.4.8: the TEMPORARY under-500-character memory rule (design decision) is baked into every export.
+a) rule fact in every package, deduped; b) hard-rule load step right after Step 0, with a held_length gate;
+c) facts of 500+ are held (split-in-memory-first) unless --split-at-export; d) verify fails a pack missing the
+fact or the step, with a fact of 500+, a cut marker, or a mid-word ending. Synthetic only."""
 from __future__ import annotations
 
 import importlib.util
@@ -48,6 +49,7 @@ def test_rule_fact_is_under_limit_and_says_temporary_until_owner():
     text = memrule.rule_text()
     assert len(text) < memrule.MEMORY_FACT_MAX_CHARS == 500
     assert "HARD RULE" in text and "under 500 characters" in text and "temporary" in text
+    assert "target 450" in text
     assert f"until {OWN} says that issue is fixed" in text and "file or skill" in text
     assert memrule.is_rule(text)
     assert "until your owner says" in memrule.rule_text("")
@@ -75,6 +77,7 @@ def test_load_step_comes_right_after_step0():
     step = prompt[prompt.index(memrule.STEP_TITLE):prompt.index("## Before")]
     assert memrule.rule_text() in step and "skipped_existing" in step
     assert "temporary workaround" in step and f"until {OWN} tells you" in step and "Don't drop it" in step
+    assert "held_length" in step and "do not save it" in step.lower()
     memrule.disable()
     try:
         assert memrule.STEP_TITLE not in ex.render_load_prompt("Test Bot", "## Before\n")
@@ -100,20 +103,28 @@ def test_split_fact_one_long_sentence_keeps_every_word():
     assert all(len(p) < 500 for p in parts) and " ".join(parts).split() == text.split()
 
 
-def test_pack_classify_splits_500_adds_rule_and_balances_counts():
+def test_pack_classify_holds_500_unless_split_at_export_and_balances_counts():
     from botmove import pipeline
     from botmove.models import Fact
     bm = bm500()
+    bm.memrule.set_split_at_export(False)
     bm.install()
     try:
         sel = {"memory": {t: {"mode": "all"} for t in ("user_profile", "behavior", "workstream", "world")}}
         facts = [Fact(type="behavior", text=sized(500), source="src-own-memory", date="2026-12-15"),
                  Fact(type="workstream", text="A short workstream fact.", source="src-own-memory")]
         res = bm.classify_rule(facts, sel)
-        assert res.splits and all(len(f.text) < 500 for f in res.packed)
+        assert not res.splits                                         # hold-by-default: do not split at pack time
+        assert any(f.text == sized(500) for f in res.packed)
         assert "(part " not in " ".join(f.text for f in res.packed)
         assert len(rule_lines([{"text": f.text} for f in res.packed])) == 1
-        assert bm.RULE_STATE["rule_fact"] == "added" and bm.RULE_STATE["split"]
+        assert bm.RULE_STATE["rule_fact"] == "added" and not bm.RULE_STATE["split"]
+        pipeline.assert_equations(pipeline.tally(res))
+        bm.memrule.set_split_at_export(True)
+        res = bm.classify_rule(facts, sel)
+        assert res.splits and all(len(f.text) < 500 for f in res.packed)
+        parts = [f for f in res.packed if f.orig_id or any(str(fl).startswith("split_from:") for fl in f.flags)]
+        assert len(parts) >= 2 and all(memrule.UNREVIEWED_TAG in f.tags for f in parts)
         pipeline.assert_equations(pipeline.tally(res))
         # a rule fact the selection skipped, or one dropped as a shared-pack duplicate, is put back (once)
         rule = Fact(type="behavior", text=memrule.rule_text(), source="src-own-memory")
@@ -127,6 +138,7 @@ def test_pack_classify_splits_500_adds_rule_and_balances_counts():
         res = bm.classify_rule([rule], sel)                                  # already there: deduped
         assert len(res.packed) == 1 and bm.RULE_STATE["rule_fact"] == "present"
     finally:
+        bm.memrule.set_split_at_export(False)
         bm.uninstall()
 
 

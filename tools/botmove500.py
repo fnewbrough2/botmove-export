@@ -1,17 +1,21 @@
-"""Run Botmove with its split threshold raised from 450 to 500 (design decision: match the 500-char rule).
+"""Run Botmove with its split threshold raised from 450 to 500 (design decision: match the memory-length rule).
 
 vendor/ stays untouched: this wrapper replaces botmove.pipeline.split_text and botmove.pipeline.looks_truncated
-in memory only. Facts of 500 characters or less pack as exactly one fact with no part label; anything longer
-still goes through Botmove's own splitter (with limit 500), though the exporter never ships a fact over 500.
+in memory only. Facts strictly under 500 characters pack as exactly one fact with no part label (451-499 warn
+toward the 450 target; they are not split). A fact of 500 or more is not split here by default
+(split-in-memory-first: the exporter holds it). --split-at-export (legacy dumps) is the only opt-in: those parts
+are tagged unreviewed. With the memory-length rule off, a fact over 500 still goes through Botmove's own splitter.
 Vendor looks_truncated treats every fact of 490-500 characters as cut; here a fact in that band is cut only when
 it does not end cleanly (review, 13 Dec 2026). Every other case keeps vendor's rule, so genuinely cut text is still
 held. (The exporter never ships source facts it knows are cut; it holds them in HELD-CUT.tsv.)
 0.4.6 TEMPORARY memory-length rule (src/bmexport/memrule.py; remove once long
-memories are no longer cut): while it is on, facts must be UNDER 500 characters, so a fact of 500 or more is split at sentence breaks
-(memrule.split_fact, never truncated, logged in memory/split-map.tsv and manifest.json "memory_length_rule"); every pack
-gets the hard-rule behavior fact (forced in past selection and shared-pack dedupe) and the LOAD-PROMPT hard-rule step
-after Step 0; and verify (also the check that runs after pack) fails a pack that lacks either or has a fact of 500+.
-Turn it off for one run with --no-memory-length-rule (anywhere in argv) or BMX_MEMORY_LENGTH_RULE=off.
+memories are no longer cut): while it is on, facts must be strictly under 500 characters (target 450 or fewer).
+A fact of 500 or more is held so it can be split in memory first, not split at pack time, unless --split-at-export
+is set. Every pack gets the hard-rule behavior fact (forced past selection and shared-pack dedupe) and the
+LOAD-PROMPT hard-rule step after Step 0 (including the load-time held_length gate). verify (also the check that
+runs after pack) fails a pack that lacks either, has a fact of 500 or more, has a cut marker, or has a mid-word
+or unpunctuated ending (memrule.looks_cut). Turn the rule off for one run with --no-memory-length-rule
+(anywhere in argv) or BMX_MEMORY_LENGTH_RULE=off.
 Usage: python3 tools/botmove500.py <any botmove command and flags>, e.g. pack --exports ... --selection ...
 """
 from __future__ import annotations
@@ -46,8 +50,13 @@ def looks_truncated_500(text: str) -> bool:
 
 
 def split_text_500(text: str, limit: int = LIMIT) -> list[str]:
-    if memrule.enabled():   # 0.4.6 TEMPORARY rule: under 500, split at sentence breaks with no part labels
-        return memrule.split_fact(text)
+    """Strictly under 500: one fact, no part label. 500+ is left whole (split-in-memory-first) unless
+    --split-at-export is on, in which case memrule.split_fact runs and the caller tags parts unreviewed.
+    With the memory-length rule off, a fact over 500 uses vendor's splitter."""
+    if memrule.enabled():
+        if len(text) >= memrule.MEMORY_FACT_MAX_CHARS and memrule.split_at_export():
+            return memrule.split_fact(text)
+        return [text]
     if len(text) <= LIMIT:
         return [text]
     return _vendor_split(text, LIMIT)
@@ -174,6 +183,13 @@ def classify_rule(facts, selection, shared_ids=None, release_ids=None):
     balanced (it is one more collected, kept and packed fact)."""
     facts = [f for f in facts if not memrule.is_canary(f.text)]   # 0.4.7: the probe's test fact never ships
     result = _vendor_classify(facts, selection, shared_ids, release_ids)
+    if memrule.enabled() and memrule.split_at_export():
+        for fact in result.packed:
+            if fact.orig_id or any(str(fl).startswith("split_from:") for fl in fact.flags):
+                if memrule.UNREVIEWED_TAG not in fact.tags:
+                    fact.tags.append(memrule.UNREVIEWED_TAG)
+                if memrule.SPLIT_TAG not in fact.tags:
+                    fact.tags.append(memrule.SPLIT_TAG)
     RULE_STATE.clear()
     if not memrule.enabled():
         return result
@@ -209,7 +225,8 @@ def manifest_rule(*args, **kwargs) -> dict:
 
 def verify_pack_rule(pack, load_report=None, after_export=None) -> dict:
     """0.4.6: vendor's verify, which also fails a pack with no hard-rule fact, no hard-rule load step after Step 0,
-    or any fact of 500+ characters (while the TEMPORARY memory-length rule is on)."""
+    any fact of 500+ characters, a cut marker, or a mid-word / unpunctuated ending (memrule.looks_cut, while the
+    TEMPORARY memory-length rule is on)."""
     report = _vendor_verify_pack(pack, load_report, after_export)
     extra = memrule.check_pack(Path(pack))
     if extra:
@@ -249,7 +266,7 @@ def uninstall() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = memrule.strip_off_flag(list(sys.argv[1:] if argv is None else argv))
+    argv = memrule.strip_split_flag(memrule.strip_off_flag(list(sys.argv[1:] if argv is None else argv)))
     if argv[:1] == ["probe-memory-length"]:   # 0.4.7: is the platform still cutting memory facts at 500?
         return memrule.probe_cli(argv[1:])
     install()

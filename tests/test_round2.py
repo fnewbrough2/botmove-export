@@ -286,7 +286,7 @@ def test_C1_recovered_fact_held_until_approved_rewrite(tmp_path):
     lines = mem(out, "shared")
     got = [m for m in lines if m["text"] in rw]
     assert len(got) == 2 and all("rewritten" in m["tags"] and "truncated" not in m["tags"] for m in got)
-    assert all(len(m["text"]) <= 500 and "(part " not in m["text"] for m in lines + mem(out, "test-bot"))
+    assert all(len(m["text"]) < 500 and "(part " not in m["text"] for m in lines + mem(out, "test-bot"))
 
 
 def test_C2_ambiguous_sources_not_guessed(tmp_path):
@@ -379,7 +379,7 @@ def test_C4_every_shipped_fact_fits_and_botmove_holds_none(tmp_path):
          "facts": ["Alex explained the export plan for the Contoso deck, which covers a series of careful steps."]}))
     assert run(env, A1, str(out), "--finalize").returncode == 0
     for slug in ("shared", "test-bot"):
-        assert all(len(m["text"]) <= 500 for m in mem(out, slug))
+        assert all(len(m["text"]) < 500 for m in mem(out, slug))
     held = classify_holds(out)
     assert all(v["held_truncated"] == 0 and v["quarantined"] == 0 for v in held.values()), held
 

@@ -152,7 +152,7 @@ def scan_tree(root: Path, released_texts: list[str] | None = None) -> list[str]:
         _vendor_scrub.scan_reasons, _vendor_scrub._open_tar = saved, saved_open
 
 
-EXPORTER_VERSION = "0.4.7"
+EXPORTER_VERSION = "0.4.8"
 FORMAT_VERSION = "bmexport/2"
 EXIT_OK, EXIT_ERROR, EXIT_PENDING, EXIT_USAGE = 0, 1, 2, 64
 
@@ -3315,24 +3315,28 @@ DANGLING = {"and", "or", "the", "of", "a", "an", "to", "with", "for", "in", "on"
 
 
 def trunc_reasons(text: str, note: str = "") -> tuple[list[str], list[str]]:
-    """(strong reasons, weak reasons). Strong = treated as cut; weak = tagged maybe-truncated only."""
+    """(strong reasons, weak reasons). Strong = treated as cut. Weak = maybe-truncated, held until the owner
+    releases it with an approved rewrite. Cut markers (memrule.looks_cut, shared with verify) count at any length.
+    Mid-word and missing final punctuation count above 120 characters."""
     t = text.rstrip()
     strong, weak = [], []
     if not t:
         return strong, weak
-    if looks_truncated_500(t):  # clean 490-499 is not cut (review, 13 Dec 2026); exactly 500 still hits at_cap
+    for reason in memrule.looks_cut(t):
+        (strong if reason == "cut_marker" else weak).append(reason)
+    if looks_truncated_500(t):  # clean 490-500 is not a cut; a clean 500 is too long and is held, not split here
         strong.append("botmove_check")
     if t.endswith(("…", "...")):
         strong.append("ellipsis")
     if "(trimmed)" in t.lower() or re.search(r"trim|truncat|cut off", note or "", re.I):
         strong.append("marked_trimmed")
-    if len(t) in CAPS:
+    # A clean fact of exactly 500 is over the ship limit (split in memory), not an at-cap cut.
+    # An unclean 500 still hits at_cap. Other caps (200, 512, ...) are unchanged.
+    if len(t) in CAPS and not (len(t) == memrule.MEMORY_FACT_MAX_CHARS and CLEAN_END.search(t)):
         strong.append("at_cap")
     last = t.split()[-1].lower()
     if t.endswith(",") or last in DANGLING:
         strong.append("dangling")
-    elif len(t) >= 200 and t[-1].isalnum():
-        weak.append("no_terminal_punct")
     return strong, weak
 
 
@@ -3482,6 +3486,7 @@ def build_bot_facts(bot: dict, inp: dict, rep: dict, sources=None) -> list[dict]
                 row.append("")
             rep["truncated"].append(row)
         elif weak:
+            # Held in emit until the owner releases it (approved rewrite). Not shipped on the tag alone.
             tags.append("maybe-truncated")
         fid = fact_id(text)
         fact = {"type": mtype, "date": date, "text": text, "tags": tags, "cut": cut,
@@ -3496,7 +3501,7 @@ def build_bot_facts(bot: dict, inp: dict, rep: dict, sources=None) -> list[dict]
     return list(best.values())
 
 
-REWRITE_TARGET = HARD_CAP  # 500: the owner's rule; packed whole with tools/botmove500.py (split threshold 500)
+REWRITE_TARGET = memrule.MEMORY_FACT_MAX_CHARS - 1  # 499: strictly under 500. 500+ is held, not shipped whole.
 REWRITES: dict[str, dict] = {}
 
 
@@ -3505,8 +3510,10 @@ CLEAN_END = re.compile(r'[.!?]["\'\u201d)\]]*$')
 
 def looks_truncated_500(text: str) -> bool:
     """Botmove's looks_truncated, except that a fact of 490-500 characters counts as cut only when it does not
-    end cleanly (vendor treats the whole band as cut). Same rule as tools/botmove500.py. Used for clean facts
-    written for shipping (rewrites); source facts keep the stricter known-cut detection in trunc_reasons."""
+    end cleanly (vendor treats the whole band as cut). A clean fact in that band is not a cut. Shipping is separate:
+    only a fact strictly under 500 characters ships whole (REWRITE_TARGET is 499); a fact of 500 or more is held
+    to be split in memory first. Same ending rule as tools/botmove500.py. Used for clean facts written for
+    shipping (rewrites); source facts keep the stricter known-cut detection in trunc_reasons."""
     t = text.rstrip()
     if 490 <= len(text) <= HARD_CAP:
         return not CLEAN_END.search(t)
@@ -3515,18 +3522,19 @@ def looks_truncated_500(text: str) -> bool:
 
 def rewrite_looks_cut(t: str) -> bool:
     """A rewrite is refused when it does not end with terminal punctuation, fails looks_truncated_500, or shows
-    another strong cut sign (ellipsis, trimmed marker, dangling word). Its exact length (500, 200 ...) is not a cut
-    sign: the owner's rule allows clean standalone facts up to 500 characters."""
+    another strong cut sign (ellipsis, trimmed marker, cut marker, dangling word). Length itself is checked
+    separately: a rewrite must be strictly under 500 characters (at most REWRITE_TARGET, 499)."""
     if not CLEAN_END.search(t.rstrip()) or looks_truncated_500(t):
         return True
     return any(r not in ("botmove_check", "at_cap") for r in trunc_reasons(t)[0])
 
 
 def load_rewrites(out: Path) -> dict[str, dict]:
-    """Approved standalone rewrites of facts longer than 500 characters (usually recovered cut facts).
+    """Approved standalone rewrites of cut or recovered facts (and the release for a maybe-truncated fact).
     File: <out>/work/recovery/REWRITES.jsonl (or BMX_REWRITES), one object per line:
     {"source_id": "f-<id of the full text>", "facts": ["standalone fact", ...], "approved": true|false}.
-    Each fact must be <= 500 characters, end cleanly, not look cut, and pass the secret scan."""
+    Each fact must be strictly under 500 characters (at most 499), end cleanly, not look cut, and pass the secret scan.
+    A fact of 500 or more is not a rewrite: it is held so it can be split in memory first."""
     path = Path(os.environ.get("BMX_REWRITES") or out / "work" / "recovery" / "REWRITES.jsonl")
     table: dict[str, dict] = {}
     if not path.is_file():
@@ -3637,8 +3645,11 @@ def coherent_trim(cut: str) -> list[str] | None:
 
 
 def emit(facts: list[dict], sel: dict, marks: list[str], rep: dict, source: str) -> list[dict]:
-    """No numbered parts. Facts <= 500 ship whole. Longer facts ship only as approved standalone rewrites
-    (one group, selection and privacy act on the whole group). Cut facts with no full source are held."""
+    """No numbered parts. Facts strictly under 500 characters ship whole. A fact of 500 or more is held
+    (held:split-in-memory-first) so the owner splits it in memory before the next export, unless pass 1 set
+    --split-at-export (legacy dumps): then it is split here and each part is tagged unreviewed.
+    Maybe-truncated facts are held until the owner releases them with an approved rewrite.
+    Cut facts with no full source are held. Selection and privacy act on the whole group."""
     groups = []
     for f in facts:
         full_id = fact_id(f["text"])
@@ -3659,7 +3670,7 @@ def emit(facts: list[dict], sel: dict, marks: list[str], rep: dict, source: str)
             extra = ["rewritten", "trimmed-from-cut", f"rewrite-of:{full_id}"]
             f = dict(f, tags=[t for t in f["tags"] if t not in ("truncated", "ambiguous")])
             rep["split"] += 1
-        elif "recovered" in f["tags"] or len(f["text"]) > HARD_CAP:
+        elif "recovered" in f["tags"]:
             rw = REWRITES.get(full_id)
             if not rw or not rw["approved"]:
                 rule = ("held:recovered-awaiting-approval" if len(f["text"]) <= HARD_CAP
@@ -3670,12 +3681,40 @@ def emit(facts: list[dict], sel: dict, marks: list[str], rep: dict, source: str)
             parts = list(rw["facts"])
             extra = ["rewritten", f"rewrite-of:{full_id}"]
             rep["split"] += 1
+        elif "maybe-truncated" in f["tags"]:
+            # Missing final punctuation or a mid-word ending: held until the owner releases an approved rewrite.
+            rw = REWRITES.get(full_id)
+            if not rw or not rw["approved"]:
+                rep["excluded"][(f"memory:{f['type']}", "held:maybe-truncated")] += 1
+                continue
+            parts = list(rw["facts"])
+            extra = ["rewritten", "released:maybe-truncated", f"rewrite-of:{full_id}"]
+            f = dict(f, tags=[t for t in f["tags"] if t != "maybe-truncated"])
+            rep["split"] += 1
+        elif len(f["text"]) >= memrule.MEMORY_FACT_MAX_CHARS:
+            rw = REWRITES.get(full_id)
+            if rw and rw["approved"]:
+                parts = list(rw["facts"])
+                extra = ["rewritten", f"rewrite-of:{full_id}"]
+                rep["split"] += 1
+            elif memrule.enabled() and memrule.split_at_export():
+                parts = [f["text"]]  # legacy opt-in: split below, parts tagged unreviewed
+            elif memrule.enabled():
+                rep["excluded"][(f"memory:{f['type']}", "held:split-in-memory-first")] += 1
+                rep.setdefault("split_first", []).append(
+                    {"id": full_id, "type": f["type"], "length": len(f["text"])})
+                continue
+            elif len(f["text"]) > HARD_CAP:
+                rep["excluded"][(f"memory:{f['type']}", "held:needs-approved-rewrite")] += 1
+                rep.setdefault("needs_rewrite", []).append(full_id)
+                continue
+            else:
+                parts = [f["text"]]  # rule off: a clean fact of exactly 500 still ships whole
         else:
             parts = [f["text"]]
-        if memrule.enabled() and any(memrule.over_limit(p) for p in parts):
-            # 0.4.6 TEMPORARY memory-length rule (memrule.py; remove once long memories are no longer cut): a fact of
-            # 500+ characters is split into self-contained facts under 500 at sentence breaks, never truncated, and
-            # logged in .reports/<slug>/LENGTH-SPLITS.tsv and EXPORT-MANIFEST.json.
+        if memrule.enabled() and memrule.split_at_export() and any(memrule.over_limit(p) for p in parts):
+            # Opt-in only (--split-at-export, legacy dumps). Default is held:split-in-memory-first above.
+            # Parts are unreviewed: the owner did not split them in memory first.
             new = []
             for p in parts:
                 got = memrule.split_fact(p)
@@ -3684,7 +3723,7 @@ def emit(facts: list[dict], sel: dict, marks: list[str], rep: dict, source: str)
                                                                 ",".join(fact_id(q) for q in got), full_id])
                 new.extend(got)
             parts = new
-            extra = extra + [memrule.SPLIT_TAG]
+            extra = extra + [memrule.SPLIT_TAG, memrule.UNREVIEWED_TAG]
         ids = [full_id] + [fact_id(p) for p in parts]
         if extra:
             # A rewrite only restates its source, so the group keeps the source fact's tier (owner marks and
@@ -3730,7 +3769,10 @@ def emit(facts: list[dict], sel: dict, marks: list[str], rep: dict, source: str)
             kept.append(ln)
             rep["prov"].append([ln["id"], gid if "rewritten" in ln["tags"] else "", f["agent"], source,
                                 f["prov"]["recovered_from"], f["prov"]["old_id"], f["prov"]["recovery"]])
-    rep["n451"] = rep.get("n451", 0) + sum(1 for ln in kept if 450 < len(ln["text"]) <= HARD_CAP)
+    target, cap = memrule.MEMORY_FACT_TARGET_CHARS, memrule.MEMORY_FACT_MAX_CHARS
+    rep["n451"] = rep.get("n451", 0) + sum(1 for ln in kept if target < len(ln["text"]) < cap)
+    rep["n500"] = rep.get("n500", 0) + sum(1 for ln in kept if len(ln["text"]) >= cap)
+    rep["ncut"] = rep.get("ncut", 0) + sum(1 for ln in kept if "cut_marker" in memrule.looks_cut(ln["text"]))
     return kept
 
 
@@ -3769,8 +3811,9 @@ def run_memory_probe(out: Path, state: dict, inputs: dict) -> dict:
 
 
 def check_memory_length(lines: list[dict], source: str) -> None:
-    """0.4.6: nothing of 500+ characters may ship while the memory-length rule is on. 0.4.7: the probe's test fact
-    never ships, rule on or off."""
+    """0.4.6: nothing of 500+ characters may ship while the memory-length rule is on. 0.4.8: a cut marker or a
+    mid-word / unpunctuated ending may not ship either (facts_500_plus and facts_cut_marker stay 0).
+    0.4.7: the probe's test fact never ships, rule on or off."""
     if any(memrule.is_canary(ln["text"]) for ln in lines):
         raise ExportError(f"{source}: the memory-length test fact (canary) reached the export; it must never ship")
     if memrule.enabled():
@@ -3778,6 +3821,14 @@ def check_memory_length(lines: list[dict], source: str) -> None:
         if bad:
             raise ExportError(f"{source}: {len(bad)} fact(s) of {memrule.MEMORY_FACT_MAX_CHARS}+ characters "
                               f"({', '.join(bad[:5])}); the memory-length rule allows none")
+        marked = [ln["id"] for ln in lines if "cut_marker" in memrule.looks_cut(ln["text"])]
+        if marked:
+            raise ExportError(f"{source}: {len(marked)} fact(s) carry a cut marker "
+                              f"({', '.join(marked[:5])}); none may ship")
+        weak = [ln["id"] for ln in lines if "no_terminal_punct" in memrule.looks_cut(ln["text"])]
+        if weak:
+            raise ExportError(f"{source}: {len(weak)} fact(s) look cut (mid-word or missing final punctuation) "
+                              f"({', '.join(weak[:5])}); none may ship")
 
 
 def write_memory(path: Path, lines: list[dict]) -> Counter:
@@ -4387,7 +4438,7 @@ def write_recovery_review(out: Path, reps: dict) -> None:
     summary = ["## Summary", "",
                f"- Recovered from a source: {len(rows)} (table above)",
                f"- No full source found: {len(held)} cut facts, rewritten into {n_rw} standalone facts "
-               f"(each 500 characters or less, no part numbers)",
+               f"(each strictly under 500 characters, target 450 or fewer, no part numbers)",
                f"- REWRITES.jsonl holds {n_all} facts: {n_rw} cut-fact rewrites plus {n_all - n_rw} from the recovered fact(s)",
                longest,
                f"- MEANING LOST AT CUT flagged: {len(flagged)} of {len(held)}; the other {len(held) - len(flagged)} end "
@@ -4580,6 +4631,8 @@ def run_finalize(out: Path) -> int:
     set_mode(opts.get("privacy_mode", "lenient"))
     # 0.4.6: the TEMPORARY memory-length rule is fixed at pass 1 (--no-memory-length-rule turns it off)
     memrule.enable() if opts.get("memory_length_rule", True) else memrule.disable()
+    # 0.4.8: export-time splitting of 500+ facts is opt-in (--split-at-export at pass 1). Default holds them.
+    memrule.set_split_at_export(bool(opts.get("split_at_export")))
     global REWRITES
     REWRITES = load_rewrites(out)
     inputs = {b["slug"]: validate_inputs(out, b) for b in state["bots"]}  # validate everything first
@@ -4670,6 +4723,9 @@ def run_finalize(out: Path) -> int:
         write_tsv(d / "DEDUPE.tsv", "fact_id\ttype\treason\tkept_date\tdropped_date", rep["dedupe"])
         if rep.get("length_splits"):
             write_tsv(d / "LENGTH-SPLITS.tsv", "fact_id\ttype\tlength\tparts\tpart_ids\tsource_fact_id", rep["length_splits"])
+        if rep.get("split_first"):
+            write_tsv(d / "SPLIT-IN-MEMORY.tsv", "fact_id\ttype\tlength",
+                      [[x["id"], x["type"], x["length"]] for x in rep["split_first"]])
         write_tsv(d / "HELD-CUT.tsv", "fact_id\ttype\tpack\tsearch_outcome\trewrite\tlikely_source_location",
                   rep.get("held_cut_rows", []))
         write_tsv(d / "PROVENANCE.tsv", "fact_id\tgroup\tagent_ids\tsource\trecovered_from\told_fact_id\trecovery",
@@ -4688,7 +4744,9 @@ def run_finalize(out: Path) -> int:
                         "truncated": len(r["truncated"]),
                         "dedupe": sum(1 for d in r["dedupe"] if d[2] != "in-shared-pool"),
                         "moved_to_shared_pool": sum(1 for d in r["dedupe"] if d[2] == "in-shared-pool"),
-                        "facts_451_500": r.get("n451", 0),
+                        "facts_451_499": r.get("n451", 0),
+                        "facts_500_plus": r.get("n500", 0),
+                        "facts_cut_marker": r.get("ncut", 0),
                         "memory_length_rule": {"rule_fact": r.get("rule_fact", "off"),
                                                "split": [{"id": x[0], "type": x[1], "length": int(x[2]),
                                                           "parts": int(x[3])} for x in r.get("length_splits", [])]}}
@@ -4739,7 +4797,21 @@ def run_finalize(out: Path) -> int:
         print(f"{slug}: lines={sum(c.values())} {dict(c)} split={r['split']} cut={len(r['truncated'])} "
               f"dedupe={sum(1 for d in r['dedupe'] if d[2] != 'in-shared-pool')} "
               f"moved-to-shared-pool={sum(1 for d in r['dedupe'] if d[2] == 'in-shared-pool')} "
-              f"facts-451-500={r.get('n451', 0)} routines={nr} skills={ns} held by rule: {held_summary(r['excluded'])}")
+              f"facts_451_499={r.get('n451', 0)} facts_500_plus={r.get('n500', 0)} "
+              f"facts_cut_marker={r.get('ncut', 0)} routines={nr} skills={ns} "
+              f"held by rule: {held_summary(r['excluded'])}")
+        if r.get("n451"):
+            print(f"  warning: {slug} has {r['n451']} fact(s) of 451-499 characters "
+                  "(target 450 or fewer)")
+    held_long = [(slug, x) for slug, c, r, nr, ns in summary for x in r.get("split_first", [])]
+    if held_long:
+        print("Split in memory first (held:split-in-memory-first). Capture each fact below, split it in memory "
+              "into self-contained facts strictly under 500 characters (target 450 or fewer), save those, then "
+              "dump again. Do not edit the dump:")
+        for slug, x in held_long:
+            print(f"  {slug}\t{x['id']}\t{x['type']}\t{x['length']}")
+        print("Legacy dumps only: pass --split-at-export at pass 1 to split at export time; "
+              "those parts are tagged unreviewed.")
     overall = memrule.probe_overall(probes)
     print(memrule.probe_summary(overall))   # 0.4.7; FIXED only reports, the rule stays as set
     if len(probes) > 1:
@@ -4856,6 +4928,9 @@ def build_parser() -> Parser:
     ap.add_argument("--no-memory-length-rule", action="store_true",
                     help="pass 1: turn off the TEMPORARY under-500-character memory rule (on by default; retire it "
                          "once long memories are no longer cut)")
+    ap.add_argument("--split-at-export", action="store_true",
+                    help="pass 1, legacy dumps only: split facts of 500 or more characters at export time and tag "
+                         "each part unreviewed. Default is to hold them so they are split in memory first")
     ap.add_argument("--probe-memory-length", action="store_true",
                     help="print the memory-length test fact and bot-step instructions; with FILE(s) (probe jsonl or "
                          "memory-raw.jsonl) as paths, report FIXED / STILL CUTTING / NOT TESTED")
@@ -4887,7 +4962,8 @@ def run(argv: list[str] | None) -> int:
                                ("--include-binaries", args.include_binaries), ("--resume", args.resume),
                                ("--include-shared", args.include_shared),
                                ("--include-other-bots", args.include_other_bots),
-                               ("--no-memory-length-rule", args.no_memory_length_rule)) if on]
+                               ("--no-memory-length-rule", args.no_memory_length_rule),
+                               ("--split-at-export", args.split_at_export)) if on]
         if bad:
             raise UsageError(f"--finalize takes no other options ({', '.join(bad)}); they were fixed at pass 1")
         state_path = out / "work" / "state.json"
@@ -4913,7 +4989,8 @@ def run(argv: list[str] | None) -> int:
             "include_binaries": args.include_binaries,
             "select": args.select, "select_dir": args.select_dir,
             "single_bot": not args.team, "include_other_bots": bool(args.include_other_bots),
-            "memory_length_rule": not args.no_memory_length_rule}   # 0.4.6 TEMPORARY rule, on by default
+            "memory_length_rule": not args.no_memory_length_rule,   # 0.4.6 TEMPORARY rule, on by default
+            "split_at_export": bool(args.split_at_export)}   # 0.4.8: off by default (split in memory first)
     return run_pass1(rows, out, opts, args.team, args.resume)
 
 
