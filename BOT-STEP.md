@@ -1,9 +1,15 @@
 # BOT-STEP: Botmove self-export (the part only the bot can do)
 
+## Precondition (a separate turn, before this step)
+
+Memory facts have been observed cut at 500 characters. Before you run this step, in a separate turn, lint and check memory and split any long fact (500 characters or more) or any fact that was cut. Each replacement must be one self-contained fact strictly under 500 characters (target 450 or fewer), with no cut-off marker and no mid-word ending.
+
+Then run this step. During this step, dump facts verbatim as returned, without editing them, so the exporter can gate them cleanly. The split belongs in that earlier turn. The "Change nothing" rule below applies while you are dumping.
+
 The owner or exporter gives you two values: **OUT** (the export folder) and **SLUG** (your slug, e.g. `jane-roe`). Write every file below into `OUT/work/SLUG/raw/`. Pass 1 created it; `OUT/work/PENDING.txt` shows the exact path.
 
 **Rules for every file**
-- Change nothing. Don't add, edit or forget any memory, and don't create, edit or delete any routine or skill. The one exception is the memory-length test fact in section 0: save it once, read it back, then forget it.
+- Change nothing. Don't add, edit or forget any memory, and don't create, edit or delete any routine or skill. The one exception is the memory-length test fact in section 0: save it once, read it back, then forget it. Long or cut facts are split in the precondition turn above, not during this dump.
 - Never write a password, API key, token, cookie, one-time code, card number or vault item. Leave that fact out and add a line to held.txt (section 6).
 - Don't print fact text in chat. Report counts only.
 - UTF-8 (no other encoding). Write files with your file tool, not by pasting into chat.

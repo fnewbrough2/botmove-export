@@ -438,9 +438,9 @@ def test_D5_totals_missing_fails(tmp_path):
 def test_D6_long_facts_held_without_approved_rewrite(full_run):
     env, out, *_ = full_run
     shipped = mem(out, "test-bot")
-    assert all(len(m["text"]) <= 500 for m in shipped)
+    assert all(len(m["text"]) < 500 for m in shipped)
     assert not any(m["text"].startswith("Sentence") or "(part " in m["text"] for m in shipped)   # no numbered parts
-    assert "held:needs-approved-rewrite" in (out / "exports/.reports/test-bot/EXCLUDED.tsv").read_text()
+    assert "held:split-in-memory-first" in (out / "exports/.reports/test-bot/EXCLUDED.tsv").read_text()
 
 
 @pytest.mark.parametrize("kind", ["bad_utf8", "bad_json", "bad_routine"])

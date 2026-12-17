@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.8 (2026-12-17)
+
+- **Hold long and cut facts instead of splitting them at export time.** Memory facts have been observed cut at 500 characters. A fact must be strictly under 500 characters to ship (target 450 or fewer). `REWRITE_TARGET` is 499.
+  - A trailing cut, truncated or trimmed marker (`recovery.CUT_LABEL`, including `[text cut off in source]` and `[truncated]`) is a strong cut at any length (`cut_marker`) and never ships.
+  - A fact longer than 120 characters that ends mid-word or without final punctuation is `maybe-truncated` and held until the owner releases it with an approved rewrite (`held:maybe-truncated`).
+  - A fact of 500 or more characters is held (`held:split-in-memory-first`). Finalize prints a fix list (ids, types and lengths) and writes `.reports/<slug>/SPLIT-IN-MEMORY.tsv`, telling the owner to capture and split those facts in memory before the next export. `--split-at-export` (pass 1 only, legacy dumps) is the opt-in that still splits at export time; those parts are tagged `unreviewed`.
+  - Finalize reports `facts_451_499` (warning toward the 450 target), `facts_500_plus` (must be 0) and `facts_cut_marker` (must be 0).
+  - `memrule.looks_cut` is shared by the exporter and verify, so verify fails a pack with a cut marker or a mid-word / unpunctuated ending, not only `len >= 500`.
+  - LOAD-PROMPT Step 0b checks each fact before it is saved: strictly under 500 characters and not cut. A failure is not saved, is listed under `held_length` in the load report, and is told to the owner. The rule fact names the 450 target and stays under 500 characters.
+  - BOT-STEP has a precondition: in a separate turn, before the dump, lint memory and split any long or cut fact. The dump itself stays verbatim.
+- Tests: tests/test_memory_length_gates.py; test_rewrite_pass, test_round3 and test_round19 updated for the new boundary.
+
 ## 0.4.7 (2026-12-16), first public release
 
 - **Public release prep.** README disclaimer (community tool, MIT, as is, no warranty) and a "Start here" section; design notes made neutral and the 500-character cut described as observed; invented company names in test fixtures; stale selector.png line removed from vendor/MD5SUMS.txt; pytest.ini testpaths = tests; root conftest.py skips the vendored rclone/age archive tests when those tools are missing.
@@ -15,7 +27,7 @@
 - **Memory-length hard rule baked into every export (TEMPORARY).** Every exported bot carries the under-500-character memory rule as a hard rule, so an imported bot follows it from the start. It works around memory facts having been observed cut off at 500 characters and stays on by default until that no longer happens. New `src/bmexport/memrule.py` holds the one config spot (`MEMORY_FACT_MAX_CHARS = 500`, `ENFORCE_MEMORY_LENGTH_RULE = True`); `--no-memory-length-rule` (pass 1, botmove500 pack/verify) or `BMX_MEMORY_LENGTH_RULE=off` turns it off per run.
   - Every package gets the hard-rule behavior fact (under 500 characters; deduped; added after selection and privacy, and put back at pack time if a selection or the shared-pack dedupe dropped it). The rule names the configured owner (else "your owner").
   - Every LOAD-PROMPT gets "Step 0b: Hard rule, memory length" right after Step 0 (Step 0 stays first): adopt the rule, save the fact, keep every future memory under 500 characters, in force until the owner says the issue is fixed.
-  - Facts of 500 characters or more are split at sentence breaks into self-contained facts under 500 (never truncated, no part labels) and logged: `.reports/<slug>/LENGTH-SPLITS.tsv`, EXPORT-MANIFEST.json `memory_length_rule`, the pack's manifest.json `memory_length_rule` and `memory/split-map.tsv`. A 500-character approved rewrite, which used to ship whole, is now split. Facts over 500 still need an approved rewrite.
+  - Facts of 500 characters or more were split at sentence breaks into self-contained facts under 500 (never truncated, no part labels) and logged: `.reports/<slug>/LENGTH-SPLITS.tsv`, EXPORT-MANIFEST.json `memory_length_rule`, the pack's manifest.json `memory_length_rule` and `memory/split-map.tsv`. A 500-character approved rewrite, which used to ship whole, was split. Facts over 500 still needed an approved rewrite. Superseded in 0.4.8: those facts are held to be split in memory first unless `--split-at-export` is set.
   - verify (and the check after pack) fails a pack with no rule fact, no Step 0b after Step 0, or any fact of 500+.
 - Tests: tests/test_round19_memory_rule.py; test_rewrite_pass covers rule on and off.
 

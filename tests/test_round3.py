@@ -203,11 +203,14 @@ def test_pack_threshold_500_keeps_451_to_500_whole(tmp_path, capsys):
         {"text": LONG480, "date": "2026-12-12", "memoryType": "workstream"},
         {"text": LONG520, "date": "2026-12-12", "memoryType": "workstream"}])
     r = run(env, A1, str(out), "--finalize")
-    assert r.returncode == 0 and "facts-451-500=1" in r.stdout and "tools/botmove500.py" in r.stdout
+    assert r.returncode == 0 and "facts_451_499=1" in r.stdout and "tools/botmove500.py" in r.stdout
+    assert "facts_500_plus=0" in r.stdout and "facts_cut_marker=0" in r.stdout
+    assert "warning:" in r.stdout and "451-499" in r.stdout
     lines = [json.loads(x) for x in (out / "exports/test-bot/memory.jsonl").read_text().splitlines()]
     assert [m["text"] for m in lines].count(LONG480) == 1
-    assert LONG520 not in [m["text"] for m in lines] and all(len(m["text"]) <= 500 for m in lines)  # 501+: held
-    assert "held:needs-approved-rewrite" in (out / "exports/.reports/test-bot/EXCLUDED.tsv").read_text()
+    assert LONG520 not in [m["text"] for m in lines] and all(len(m["text"]) < 500 for m in lines)
+    assert "held:split-in-memory-first" in (out / "exports/.reports/test-bot/EXCLUDED.tsv").read_text()
+    assert "Split in memory first" in r.stdout
     man = json.loads((out / "exports/.reports/EXPORT-MANIFEST.json").read_text())
     assert all("moved_to_shared_pool" in v and "dedupe" in v for v in man["sources"].values())
     spec = importlib.util.spec_from_file_location("botmove500", ex.ROOT / "tools/botmove500.py")

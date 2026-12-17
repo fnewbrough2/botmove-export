@@ -1,4 +1,4 @@
-"""The 13 Dec 2026 one-pass rewrite of cut facts (Alex via Polly): rewrites up to 500 characters, each idea kept,
+"""The 13 Dec 2026 one-pass rewrite of cut facts: rewrites strictly under 500 characters (at most 499), each idea kept,
 nothing ships until approved, and a rewrite group never moves out of its source fact's privacy tier."""
 from __future__ import annotations
 
@@ -34,15 +34,16 @@ def sample(n: int) -> str:
     return body + "."
 
 
-def test_rewrite_up_to_500_accepted_and_501_refused(tmp_path):
+def test_rewrite_up_to_499_accepted_and_500_refused(tmp_path):
     (tmp_path / "work/recovery").mkdir(parents=True)
     p = tmp_path / "work/recovery/REWRITES.jsonl"
-    for n in (451, 495, 500):
+    assert ex.REWRITE_TARGET == 499
+    for n in (451, 495, 499):
         ok = sample(n)
         assert len(ok) == n
         p.write_text(json.dumps({"source_id": "f-1", "facts": [ok], "approved": False}))
         assert ex.load_rewrites(tmp_path)["f-1"]["facts"] == [ok]
-    for bad in (sample(501), sample(495)[:-1] + " and"):
+    for bad in (sample(500), sample(501), sample(495)[:-1] + " and"):
         p.write_text(json.dumps({"source_id": "f-1", "facts": [bad], "approved": False}))
         with pytest.raises(ex.ExportError):
             ex.load_rewrites(tmp_path)
@@ -52,11 +53,10 @@ LONG = ("Alex Blackwood reviews the Contoso deck plan with the pod every Monday 
 
 
 @pytest.mark.parametrize("rule_on", [True, False])
-def test_clean_451_495_500_ship_whole_and_501_refused(tmp_path, rule_on):
-    """Approved clean rewrites of 451 and 495 characters ship as one fact each (no part tag), and Botmove through
-    tools/botmove500.py packs each whole with nothing held as truncated; 501 is refused. 0.4.6: with the TEMPORARY
-    memory-length rule on (default) facts must be UNDER 500, so the 500 one ships as self-contained sentence facts
-    under 500 (no part labels, nothing truncated) and is logged; with the rule off it ships whole as before."""
+def test_clean_451_495_499_ship_whole_and_500_refused(tmp_path, rule_on):
+    """Approved clean rewrites of 451, 495 and 499 characters ship as one fact each (no part tag), rule on or off.
+    A rewrite of 500 characters is refused (strictly under 500). Botmove through tools/botmove500.py packs each
+    shipped fact whole. Export-time splitting of a 500-character fact is not the default."""
     import importlib.util
     from botmove.ingest import load_export
     from botmove import pipeline
@@ -68,27 +68,20 @@ def test_clean_451_495_500_ship_whole_and_501_refused(tmp_path, rule_on):
     bot_step(out, facts=[{"text": LONG, "date": "2026-12-13", "memoryType": "user_profile"}])
     (out / "work/recovery").mkdir(parents=True, exist_ok=True)
     p = out / "work/recovery/REWRITES.jsonl"
-    rws = [sample(451), sample(495).replace("Monday", "Friday", 1), sample(500).replace("Monday", "Sunday", 1)]
-    assert [len(x) for x in rws] == [451, 495, 500]
+    rws = [sample(451), sample(495).replace("Monday", "Friday", 1), sample(499).replace("Monday", "Sunday", 1)]
+    assert [len(x) for x in rws] == [451, 495, 499]
     assert ex.looks_truncated(rws[1]) and ex.looks_truncated(rws[2])        # vendor would hold these
     p.write_text(json.dumps({"source_id": ex.fact_id(LONG), "facts": rws, "approved": True}) + "\n")
     r = run(env, A1, str(out), "--finalize")
     assert r.returncode == 0, r.stdout + r.stderr
     lines = mem(out, "shared") + mem(out, "test-bot")
-    whole = rws if not rule_on else rws[:2]
-    for x in whole:
+    for x in rws:
         got = [m for m in lines if m["text"] == x]
         assert len(got) == 1 and "(part " not in got[0]["text"]
         assert not any(t.startswith(("group:", "part")) for t in got[0]["tags"]) and "rewritten" in got[0]["tags"]
-    if rule_on:
-        assert not any(m["text"] == rws[2] for m in lines)
-        parts = [m for m in lines if "split:memory-length-rule" in m["tags"]]
-        assert len(parts) >= 2 and all(len(m["text"]) < 500 and "(part " not in m["text"] for m in parts)
-        want = ex.memrule.split_fact(rws[2])                    # every word of the 500 fact ships, in parts
-        assert len(want) >= 2 and all(any(m["text"] == w for m in parts) for w in want)
-        assert all(len(m["text"]) < 500 for m in lines)
-        reports = list((out / "exports/.reports").glob("*/LENGTH-SPLITS.tsv"))
-        assert reports and ex.fact_id(rws[2]) in reports[0].read_text()
+        assert "unreviewed" not in got[0]["tags"]
+    assert all(len(m["text"]) < 500 for m in lines)
+    assert not list((out / "exports/.reports").glob("*/LENGTH-SPLITS.tsv"))
     spec = importlib.util.spec_from_file_location("bm500", ROOT / "tools/botmove500.py")
     bm = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bm)
@@ -101,18 +94,18 @@ def test_clean_451_495_500_ship_whole_and_501_refused(tmp_path, rule_on):
             sel = json.loads((out / "exports/.reports/selections" / f"{d.name}.json").read_text())
             res = pipeline.classify(exp.facts, sel)
             packed = [f.text for f in res.packed]
-            for x in whole:
+            for x in rws:
                 if x in [f.text for f in exp.facts]:
                     assert packed.count(x) == 1
             assert not res.splits
             assert not any("(part " in t for t in packed)
-            assert not any(bm.looks_truncated_500(f.text) for f in exp.facts if len(f.text) <= 500)
+            assert not any(bm.looks_truncated_500(f.text) for f in exp.facts if len(f.text) < 500)
     finally:
         bm.uninstall()
         bm.memrule.enable()
     # a genuinely cut 495-character fact is still treated as cut
     assert bm.looks_truncated_500(sample(495)[:-1] + "x") and bm.looks_truncated_500("y" * 495)
-    p.write_text(json.dumps({"source_id": ex.fact_id(LONG), "facts": [sample(501)], "approved": True}) + "\n")
+    p.write_text(json.dumps({"source_id": ex.fact_id(LONG), "facts": [sample(500)], "approved": True}) + "\n")
     assert run(env, A1, str(out), "--finalize").returncode != 0
 
 
